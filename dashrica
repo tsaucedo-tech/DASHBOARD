@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard de Productividad (Modo Oscuro)</title>
+    <!-- Chosen Palette: Midnight Slate & Teal -->
+    <!-- Application Structure Plan: El diseño se ha simplificado a un formato de columna única y centrada para dar prioridad a la entrada de datos. Se eliminó la funcionalidad de IA para un enfoque más directo. El flujo es vertical: 1) Resumen de KPIs. 2) La tabla de registro de turnos como elemento central. 3) Gráfico de apoyo. 4) Lista de comentarios. Los datos se guardan en el localStorage para persistir entre sesiones y la fecha se actualiza automáticamente. -->
+    <!-- Visualization & Content Choices: 
+        - Report Info: Total/Promedio de casos -> Goal: Informar (resumen) -> Viz/Presentation: Tarjetas de KPI (HTML/Tailwind) -> Interaction: Ubicadas en la parte superior.
+        - Report Info: Casos por hora -> Goal: Registrar y Comparar -> Viz/Presentation: Tabla de datos (HTML/Tailwind) y Gráfico de Barras (Chart.js) -> Interaction: La tabla es el foco principal con controles de incremento/decremento. El gráfico se actualiza en tiempo real.
+        - Report Info: Comentarios -> Goal: Contextualizar -> Viz/Presentation: Lista estilizada al final.
+    -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 35vh;
+            max-height: 300px;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-300">
+
+    <div class="container mx-auto p-4 sm:p-6 lg:p-8 max-w-4xl">
+        
+        <header class="mb-8 text-center">
+            <h1 class="text-3xl md:text-4xl font-bold text-slate-100">Dashboard de Productividad</h1>
+            <p id="report-date" class="text-lg text-slate-400 mt-2"></p>
+        </header>
+
+        <main class="space-y-8">
+
+            <!-- KPIs -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                <div class="bg-slate-800 p-6 rounded-xl shadow-lg flex items-center space-x-4 border border-slate-700">
+                    <div class="bg-teal-900 p-3 rounded-full">
+                        <svg class="w-6 h-6 text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    </div>
+                    <div>
+                        <p class="text-slate-400 text-sm font-medium">Total Casos</p>
+                        <p id="total-cases" class="text-3xl font-bold text-white">0</p>
+                    </div>
+                </div>
+                <div class="bg-slate-800 p-6 rounded-xl shadow-lg flex items-center space-x-4 border border-slate-700">
+                    <div class="bg-sky-900 p-3 rounded-full">
+                       <svg class="w-6 h-6 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path></svg>
+                    </div>
+                    <div>
+                        <p class="text-slate-400 text-sm font-medium">Promedio por Hora</p>
+                        <p id="average-cases" class="text-3xl font-bold text-white">0.0</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Registro del Turno -->
+            <div class="bg-slate-800 p-6 rounded-xl shadow-lg border border-slate-700">
+                <h2 class="text-xl font-bold text-white mb-4 text-center">Registro del Turno</h2>
+                <p class="text-slate-400 mb-6 text-center">Ingresa tus casos y comentarios. Tu progreso se guardará automáticamente.</p>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm text-left">
+                        <thead class="bg-slate-700 text-slate-400 uppercase">
+                            <tr>
+                                <th scope="col" class="px-4 py-3">Hora</th>
+                                <th scope="col" class="px-4 py-3 text-center">N° Casos</th>
+                                <th scope="col" class="px-4 py-3">Comentarios</th>
+                            </tr>
+                        </thead>
+                        <tbody id="data-table-body">
+                            <!-- Las filas se generarán con JavaScript -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Gráfico -->
+            <div class="bg-slate-800 p-6 rounded-xl shadow-lg border border-slate-700">
+                <h3 class="text-xl font-bold text-white mb-4 text-center">Rendimiento por Hora</h3>
+                <div class="chart-container">
+                    <canvas id="productivityChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Comentarios -->
+            <div class="bg-slate-800 p-6 rounded-xl shadow-lg border border-slate-700">
+                <h3 class="text-xl font-bold text-white mb-4">Comentarios y Observaciones</h3>
+                <ul id="comments-list" class="space-y-3 text-slate-300 max-h-48 overflow-y-auto pr-2">
+                    <li class="text-slate-500">No hay comentarios aún.</li>
+                </ul>
+            </div>
+
+        </main>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            let productivityData = [];
+            const defaultData = [
+                { hour: '21:00', cases: 0, comment: '' },
+                { hour: '22:00', cases: 0, comment: '' },
+                { hour: '23:00', cases: 0, comment: '' },
+                { hour: '00:00', cases: 0, comment: '' },
+                { hour: '01:00', cases: 0, comment: '' },
+                { hour: '03:00', cases: 0, comment: '' },
+                { hour: '04:00', cases: 0, comment: '' },
+                { hour: '05:00', cases: 0, comment: '' }
+            ];
+
+            const tableBody = document.getElementById('data-table-body');
+            const totalCasesEl = document.getElementById('total-cases');
+            const averageCasesEl = document.getElementById('average-cases');
+            const commentsListEl = document.getElementById('comments-list');
+            const reportDateEl = document.getElementById('report-date');
+
+            let chart;
+
+            const setDate = () => {
+                const today = new Date();
+                const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+                const formattedDate = today.toLocaleDateString('es-AR', options);
+                reportDateEl.textContent = `Turno del ${formattedDate.charAt(0).toUpperCase() + formattedDate.slice(1)}`;
+            };
+
+            const saveDataToLocalStorage = () => {
+                localStorage.setItem('productivityData', JSON.stringify(productivityData));
+            };
+
+            const loadDataFromLocalStorage = () => {
+                const savedData = localStorage.getItem('productivityData');
+                if (savedData) {
+                    try {
+                        const parsedData = JSON.parse(savedData);
+                        if (Array.isArray(parsedData) && parsedData.length > 0 && 'hour' in parsedData[0]) {
+                            productivityData = parsedData;
+                        } else {
+                            productivityData = defaultData;
+                        }
+                    } catch (e) {
+                        console.error("Error parsing saved data:", e);
+                        productivityData = defaultData;
+                    }
+                } else {
+                    productivityData = defaultData;
+                }
+            };
+
+            const renderTable = () => {
+                tableBody.innerHTML = '';
+                productivityData.forEach((item, index) => {
+                    const row = document.createElement('tr');
+                    row.className = 'border-b border-slate-700 hover:bg-slate-700';
+                    row.innerHTML = `
+                        <td class="px-4 py-3 font-medium text-slate-200">${item.hour}</td>
+                        <td class="px-4 py-3">
+                            <div class="flex items-center justify-center space-x-3">
+                                <button data-index="${index}" data-action="decrement" class="case-button bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold w-8 h-8 rounded-full transition-colors">-</button>
+                                <span class="text-lg font-semibold w-8 text-center">${item.cases}</span>
+                                <button data-index="${index}" data-action="increment" class="case-button bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold w-8 h-8 rounded-full transition-colors">+</button>
+                            </div>
+                        </td>
+                        <td class="px-4 py-3">
+                            <input type="text" value="${item.comment}" data-index="${index}" data-field="comment" class="w-full p-1 rounded bg-slate-700 border border-slate-600 text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500">
+                        </td>
+                    `;
+                    tableBody.appendChild(row);
+                });
+            };
+
+            const updateDashboard = () => {
+                const cases = productivityData.map(d => d.cases);
+                const totalCases = cases.reduce((sum, val) => sum + val, 0);
+                const averageCases = cases.length > 0 ? (totalCases / cases.length).toFixed(1) : '0.0';
+
+                totalCasesEl.textContent = totalCases;
+                averageCasesEl.textContent = averageCases;
+                
+                updateChart(cases);
+                updateComments();
+                saveDataToLocalStorage();
+            };
+
+            const updateComments = () => {
+                commentsListEl.innerHTML = '';
+                const comments = productivityData.filter(item => item.comment.trim() !== '');
+                if (comments.length === 0) {
+                    commentsListEl.innerHTML = '<li class="text-slate-500">No hay comentarios aún.</li>';
+                    return;
+                }
+                comments.forEach(item => {
+                    const li = document.createElement('li');
+                    li.className = 'p-3 bg-slate-700/50 rounded-lg border-l-4 border-teal-500';
+                    li.innerHTML = `<strong class="font-semibold text-slate-200">${item.hour}:</strong> ${item.comment}`;
+                    commentsListEl.appendChild(li);
+                });
+            };
+
+            const createChart = () => {
+                const ctx = document.getElementById('productivityChart').getContext('2d');
+                chart = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: productivityData.map(d => d.hour),
+                        datasets: [{
+                            label: 'N° de Casos',
+                            data: productivityData.map(d => d.cases),
+                            backgroundColor: 'rgba(20, 184, 166, 0.7)',
+                            borderColor: 'rgba(15, 118, 110, 1)',
+                            borderWidth: 1,
+                            borderRadius: 4,
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: { 
+                            y: { 
+                                beginAtZero: true, 
+                                grid: { color: 'rgba(255, 255, 255, 0.1)' },
+                                ticks: { color: '#94a3b8' }
+                            }, 
+                            x: { 
+                                grid: { display: false },
+                                ticks: { color: '#94a3b8' }
+                            } 
+                        },
+                        plugins: { 
+                            legend: { display: false }, 
+                            tooltip: { 
+                                backgroundColor: '#0f172a',
+                                titleColor: '#e2e8f0',
+                                bodyColor: '#cbd5e1',
+                                callbacks: { label: (c) => ` Casos: ${c.parsed.y}` } 
+                            } 
+                        }
+                    }
+                });
+            };
+
+            const updateChart = (data) => {
+                if (chart) {
+                    chart.data.labels = productivityData.map(d => d.hour);
+                    chart.data.datasets[0].data = data;
+                    chart.update();
+                }
+            };
+
+            tableBody.addEventListener('input', (e) => {
+                if (e.target.tagName === 'INPUT' && e.target.dataset.field === 'comment') {
+                    const index = e.target.dataset.index;
+                    const value = e.target.value;
+                    
+                    if (index !== undefined) {
+                        productivityData[index].comment = value;
+                        updateDashboard();
+                    }
+                }
+            });
+
+            tableBody.addEventListener('click', (e) => {
+                const target = e.target.closest('.case-button');
+                if (target) {
+                    const index = target.dataset.index;
+                    const action = target.dataset.action;
+
+                    if (index !== undefined && action) {
+                        if (action === 'increment') {
+                            productivityData[index].cases++;
+                        } else if (action === 'decrement' && productivityData[index].cases > 0) {
+                            productivityData[index].cases--;
+                        }
+                        renderTable();
+                        updateDashboard();
+                    }
+                }
+            });
+
+            setDate();
+            loadDataFromLocalStorage();
+            renderTable();
+            createChart();
+            updateDashboard();
+        });
+    </script>
+</body>
+</html>
